@@ -2,19 +2,21 @@ import { useEffect, useState } from "react";
 
 const API_BASE = "http://127.0.0.1:8000/api";
 
-export default function SessionHistory({ refreshSignal }) {
+export default function SessionHistory({ authToken, refreshSignal }) {
   const [sessions, setSessions] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  const authHeaders = authToken ? { Authorization: `Bearer ${authToken}` } : {};
 
   const fetchHistory = async () => {
     setLoading(true);
     setError("");
     try {
       const [sessionsRes, statsRes] = await Promise.all([
-        fetch(`${API_BASE}/sessions?limit=12`),
-        fetch(`${API_BASE}/stats`),
+        fetch(`${API_BASE}/sessions?limit=12`, { headers: authHeaders }),
+        fetch(`${API_BASE}/stats`, { headers: authHeaders }),
       ]);
 
       if (!sessionsRes.ok || !statsRes.ok) {
@@ -38,18 +40,40 @@ export default function SessionHistory({ refreshSignal }) {
 
   useEffect(() => {
     fetchHistory();
-  }, [refreshSignal]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshSignal, authToken]);
 
   const handleDelete = async (id) => {
     try {
       const res = await fetch(`${API_BASE}/sessions/${id}`, {
         method: "DELETE",
+        headers: authHeaders,
       });
       if (res.ok) {
         fetchHistory();
       }
     } catch (err) {
       console.error("Delete session error:", err);
+    }
+  };
+
+  const handleExportCsv = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/sessions/export`, {
+        headers: authHeaders,
+      });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "motionsync_sessions.csv";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error("Export CSV error:", err);
     }
   };
 
@@ -62,13 +86,13 @@ export default function SessionHistory({ refreshSignal }) {
         </div>
 
         <div className="history-actions">
-          <a
-            href={`${API_BASE}/sessions/export`}
-            download="motionsync_sessions.csv"
+          <button
+            type="button"
+            onClick={handleExportCsv}
             className="button secondary export-csv-button"
           >
             ⬇ Export CSV
-          </a>
+          </button>
 
           <button
             type="button"

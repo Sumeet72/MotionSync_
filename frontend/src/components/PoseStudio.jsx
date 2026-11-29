@@ -10,7 +10,7 @@ import {
 
 const API_BASE = "http://127.0.0.1:8000/api";
 
-export default function PoseStudio({ onSessionSaved }) {
+export default function PoseStudio({ authToken, onSessionSaved }) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const landmarkerRef = useRef(null);
@@ -501,9 +501,13 @@ export default function PoseStudio({ onSessionSaved }) {
     setSaveMessage("");
 
     try {
+      const headers = { "Content-Type": "application/json" };
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
       const response = await fetch(`${API_BASE}/sessions`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           category,
           exercise_name: selectedExercise.name,

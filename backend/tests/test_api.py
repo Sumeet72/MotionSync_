@@ -134,3 +134,71 @@ def test_session_crud_stats_and_csv_export(client):
 
     missing = client.delete(f"/api/sessions/{session['id']}")
     assert missing.status_code == 404
+
+
+def test_auth_otp_login_and_logout(client, capsys):
+    import re
+
+    # Unauthenticated /api/auth/me should be rejected
+    assert client.get("/api/auth/me").status_code == 401
+
+    req = client.post(
+        "/api/auth/request-otp",
+        json={"name": "Smily Saini", "email": "smily@example.com"},
+    )
+    assert req.status_code == 200
+    assert req.json()["email"] == "smily@example.com"
+
+    captured = capsys.readouterr().out
+    match = re.search(r"OTP:\s*(\d{6})", captured)
+    assert match is not None
+    otp_code = match.group(1)
+
+    # Wrong OTP fails
+    bad = client.post(
+        "/api/auth/verify-otp",
+        json={"email": "smily@example.com", "otp": "000000"},
+    )
+    assert bad.status_code == 401
+
+    # Correct OTP succeeds and issues Bearer token
+    verified = client.post(
+        "/api/auth/verify-otp",
+        json={"email": "smily@example.com", "otp": otp_code},
+    )
+    assert verified.status_code == 200
+    auth_data = verified.json()
+    token = auth_data["access_token"]
+    assert auth_data["user"]["name"] == "Smily Saini"
+
+    headers = {"Authorization": f"Bearer {token}"}
+    me = client.get("/api/auth/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["email"] == "smily@example.com"
+
+    # Reusing OTP fails
+    reused = client.post(
+        "/api/auth/verify-otp",
+        json={"email": "smily@example.com", "otp": otp_code},
+    )
+    assert reused.status_code == 401
+
+    # Session created with Bearer token is scoped to that user
+    created = client.post(
+        "/api/sessions",
+        headers=headers,
+        json={
+            "category": "Fitness",
+            "exercise_name": "Push-ups",
+            "reps": 10,
+            "hold_seconds": 0,
+            "avg_form_score": 92,
+            "duration_seconds": 30,
+        },
+    )
+    assert created.status_code == 201
+    assert len(client.get("/api/sessions", headers=headers).json()) == 1
+
+    # Logout invalidates token
+    assert client.post("/api/auth/logout", headers=headers).status_code == 200
+    assert client.get("/api/auth/me", headers=headers).status_code == 401

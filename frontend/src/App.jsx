@@ -1,6 +1,11 @@
 import { useState, useEffect } from 'react';
+import DumbbellIcon from './components/DumbbellIcon';
+import LoginPage from './components/LoginPage';
 import PoseStudio from './components/PoseStudio';
 import SessionHistory from './components/SessionHistory';
+
+const API_BASE = 'http://127.0.0.1:8000/api';
+const AUTH_STORAGE_KEY = 'motionsync_auth';
 
 const features = [
   {
@@ -23,26 +28,16 @@ const features = [
   },
 ];
 
-function DumbbellIcon() {
-  return (
-    <svg
-      width="68"
-      height="68"
-      viewBox="0 0 64 64"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-label="Dumbbell"
-    >
-      <rect x="6" y="20" width="7" height="24" rx="3" fill="white" />
-      <rect x="15" y="14" width="8" height="36" rx="3.5" fill="white" />
-      <rect x="23" y="28" width="18" height="8" rx="3" fill="white" />
-      <rect x="41" y="14" width="8" height="36" rx="3.5" fill="white" />
-      <rect x="51" y="20" width="7" height="24" rx="3" fill="white" />
-    </svg>
-  );
-}
-
 function App() {
+  const [auth, setAuth] = useState(() => {
+    try {
+      const saved = localStorage.getItem(AUTH_STORAGE_KEY);
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [checkingAuth, setCheckingAuth] = useState(Boolean(auth?.token));
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
 
@@ -51,18 +46,65 @@ function App() {
       setIsFullscreen(Boolean(document.fullscreenElement));
     };
 
-    document.addEventListener(
-      'fullscreenchange',
-      handleFullscreenChange
-    );
-
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
     return () => {
-      document.removeEventListener(
-        'fullscreenchange',
-        handleFullscreenChange
-      );
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
     };
   }, []);
+
+  useEffect(() => {
+    if (!auth?.token) {
+      setCheckingAuth(false);
+      return;
+    }
+
+    let cancelled = false;
+    fetch(`${API_BASE}/auth/me`, {
+      headers: { Authorization: `Bearer ${auth.token}` },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((user) => {
+        if (cancelled) return;
+        if (!user) {
+          localStorage.removeItem(AUTH_STORAGE_KEY);
+          setAuth(null);
+        } else {
+          const updated = { token: auth.token, user };
+          localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(updated));
+          setAuth(updated);
+        }
+      })
+      .catch(() => {
+        // Keep current session if backend is temporarily unreachable
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingAuth(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [auth?.token]);
+
+  const handleLoginSuccess = (authPayload) => {
+    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(authPayload));
+    setAuth(authPayload);
+  };
+
+  const handleLogout = async () => {
+    if (auth?.token) {
+      try {
+        await fetch(`${API_BASE}/auth/logout`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${auth.token}` },
+        });
+      } catch {
+        // Ignore network errors during logout
+      }
+    }
+    localStorage.removeItem(AUTH_STORAGE_KEY);
+    setAuth(null);
+  };
 
   async function toggleFullscreen() {
     try {
@@ -74,6 +116,22 @@ function App() {
     } catch (error) {
       console.error('Fullscreen error:', error);
     }
+  }
+
+  if (checkingAuth) {
+    return (
+      <main className="shell login-shell">
+        <section className="login-wrapper">
+          <div className="login-card">
+            <p className="login-subtitle">Verifying session...</p>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  if (!auth?.token) {
+    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
   }
 
   return (
@@ -98,6 +156,16 @@ function App() {
           <a href="#how-it-works" className="nav-link">
             How it works
           </a>
+
+          <span className="user-pill">👤 {auth.user?.name}</span>
+
+          <button
+            type="button"
+            className="logout-button"
+            onClick={handleLogout}
+          >
+            Logout
+          </button>
 
           <button
             className="fullscreen-button"
@@ -147,7 +215,7 @@ function App() {
           <div className="glow-circle circle-three"></div>
 
           <div className="hero-orbit">
-            <DumbbellIcon />
+            <DumbbellIcon size={68} />
           </div>
         </div>
       </section>
@@ -170,12 +238,13 @@ function App() {
         </div>
 
         <PoseStudio
+          authToken={auth.token}
           onSessionSaved={() => setHistoryRefresh((prev) => prev + 1)}
         />
       </section>
 
       {/* WORKOUT HISTORY & STATS */}
-      <SessionHistory refreshSignal={historyRefresh} />
+      <SessionHistory authToken={auth.token} refreshSignal={historyRefresh} />
 
       {/* FEATURES */}
       <section

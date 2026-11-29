@@ -27,12 +27,13 @@ def get_connection():
 
 
 def init_db() -> None:
-    """Create database tables if they do not exist."""
+    """Create database tables and apply lightweight column migrations."""
     with get_connection() as conn:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS workout_sessions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_email TEXT NOT NULL DEFAULT '',
                 category TEXT NOT NULL,
                 exercise_name TEXT NOT NULL,
                 reps INTEGER NOT NULL DEFAULT 0,
@@ -41,6 +42,53 @@ def init_db() -> None:
                 duration_seconds INTEGER NOT NULL DEFAULT 0,
                 feedback_summary TEXT NOT NULL,
                 created_at TEXT NOT NULL
+            )
+            """
+        )
+
+        # Backwards-compatible migration for existing databases created before user_email existed.
+        cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(workout_sessions)").fetchall()
+        }
+        if "user_email" not in cols:
+            conn.execute(
+                "ALTER TABLE workout_sessions ADD COLUMN user_email TEXT NOT NULL DEFAULT ''"
+            )
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                email TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS otp_codes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL,
+                name TEXT NOT NULL,
+                otp_hash TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                used INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS auth_tokens (
+                token TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                expires_at TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
             )
             """
         )

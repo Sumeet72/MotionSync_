@@ -139,7 +139,7 @@ def get_routines() -> List[RoutineInfo]:
     return ROUTINES_CATALOG
 
 
-def create_session(payload: SessionCreate) -> SessionResponse:
+def create_session(payload: SessionCreate, user_email: str = "") -> SessionResponse:
     """Persist a completed workout session and return the saved record."""
     created_at = datetime.now(timezone.utc).isoformat()
     feedback = generate_session_summary(
@@ -155,6 +155,7 @@ def create_session(payload: SessionCreate) -> SessionResponse:
         cursor = conn.execute(
             """
             INSERT INTO workout_sessions (
+                user_email,
                 category,
                 exercise_name,
                 reps,
@@ -163,9 +164,10 @@ def create_session(payload: SessionCreate) -> SessionResponse:
                 duration_seconds,
                 feedback_summary,
                 created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
+                user_email,
                 payload.category,
                 payload.exercise_name,
                 payload.reps,
@@ -185,23 +187,35 @@ def create_session(payload: SessionCreate) -> SessionResponse:
     return SessionResponse(**dict(row))
 
 
-def list_sessions(limit: int = 20) -> List[SessionResponse]:
-    """Return the most recent workout sessions."""
+def list_sessions(limit: int = 20, user_email: Optional[str] = None) -> List[SessionResponse]:
+    """Return the most recent workout sessions (optionally filtered by user_email)."""
     with get_connection() as conn:
-        rows = conn.execute(
-            "SELECT * FROM workout_sessions ORDER BY id DESC LIMIT ?",
-            (limit,),
-        ).fetchall()
+        if user_email:
+            rows = conn.execute(
+                "SELECT * FROM workout_sessions WHERE user_email = ? ORDER BY id DESC LIMIT ?",
+                (user_email, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM workout_sessions ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
     return [SessionResponse(**dict(row)) for row in rows]
 
 
-def delete_session(session_id: int) -> bool:
+def delete_session(session_id: int, user_email: Optional[str] = None) -> bool:
     """Delete a workout session by ID. Returns True if a row was removed."""
     with get_connection() as conn:
-        cursor = conn.execute(
-            "DELETE FROM workout_sessions WHERE id = ?",
-            (session_id,),
-        )
+        if user_email:
+            cursor = conn.execute(
+                "DELETE FROM workout_sessions WHERE id = ? AND user_email = ?",
+                (session_id, user_email),
+            )
+        else:
+            cursor = conn.execute(
+                "DELETE FROM workout_sessions WHERE id = ?",
+                (session_id,),
+            )
         return cursor.rowcount > 0
 
 
@@ -230,11 +244,14 @@ def _compute_streak_days(created_timestamps: List[str]) -> int:
     return streak
 
 
-def get_stats() -> StatsResponse:
+def get_stats(user_email: Optional[str] = None) -> StatsResponse:
     """Aggregate workout statistics, personal bests, streak, and recent form trend."""
+    where_clause = "WHERE user_email = ?" if user_email else ""
+    params = (user_email,) if user_email else ()
+
     with get_connection() as conn:
         agg = conn.execute(
-            """
+            f"""
             SELECT
                 COUNT(*) AS total_sessions,
                 COALESCE(SUM(reps), 0) AS total_reps,
@@ -244,30 +261,37 @@ def get_stats() -> StatsResponse:
                 COALESCE(MAX(reps), 0) AS max_reps_session,
                 COALESCE(MAX(hold_seconds), 0) AS longest_hold_seconds
             FROM workout_sessions
-            """
+            {where_clause}
+            """,
+            params,
         ).fetchone()
 
         top = conn.execute(
-            """
+            f"""
             SELECT exercise_name, COUNT(*) AS cnt
             FROM workout_sessions
+            {where_clause}
             GROUP BY exercise_name
             ORDER BY cnt DESC, MAX(id) DESC
             LIMIT 1
-            """
+            """,
+            params,
         ).fetchone()
 
         date_rows = conn.execute(
-            "SELECT created_at FROM workout_sessions ORDER BY id DESC"
+            f"SELECT created_at FROM workout_sessions {where_clause} ORDER BY id DESC",
+            params,
         ).fetchall()
 
         trend_rows = conn.execute(
-            """
+            f"""
             SELECT id, exercise_name, avg_form_score, created_at
             FROM workout_sessions
+            {where_clause}
             ORDER BY id DESC
             LIMIT 8
-            """
+            """,
+            params,
         ).fetchall()
 
     streak = _compute_streak_days([row["created_at"] for row in date_rows])
@@ -287,9 +311,9 @@ def get_stats() -> StatsResponse:
     )
 
 
-def export_sessions_csv() -> str:
-    """Serialize all saved workout sessions into a CSV string."""
-    sessions = list_sessions(limit=500)
+def export_sessions_csv(user_email: Optional[str] = None) -> str:
+    """Serialize saved workout sessions into a CSV string."""
+    sessions = list_sessions(limit=500, user_email=user_email)
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(
