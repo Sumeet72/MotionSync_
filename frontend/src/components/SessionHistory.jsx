@@ -61,37 +61,94 @@ export default function SessionHistory({ refreshSignal }) {
           <h2>Progress & Recent Sessions</h2>
         </div>
 
-        <button
-          type="button"
-          className="button secondary refresh-history-button"
-          onClick={fetchHistory}
-          disabled={loading}
-        >
-          {loading ? "Refreshing..." : "↻ Refresh"}
-        </button>
+        <div className="history-actions">
+          <a
+            href={`${API_BASE}/sessions/export`}
+            download="motionsync_sessions.csv"
+            className="button secondary export-csv-button"
+          >
+            ⬇ Export CSV
+          </a>
+
+          <button
+            type="button"
+            className="button secondary refresh-history-button"
+            onClick={fetchHistory}
+            disabled={loading}
+          >
+            {loading ? "Refreshing..." : "↻ Refresh"}
+          </button>
+        </div>
       </div>
 
       {error && <p className="history-notice">{error}</p>}
 
       {stats && (
-        <div className="stats-overview-grid">
-          <div className="stat-overview-card">
-            <span>TOTAL WORKOUTS</span>
-            <strong>{stats.total_sessions}</strong>
+        <>
+          <div className="stats-overview-grid">
+            <div className="stat-overview-card">
+              <span>TOTAL WORKOUTS</span>
+              <strong>{stats.total_sessions}</strong>
+            </div>
+            <div className="stat-overview-card">
+              <span>TOTAL REPS</span>
+              <strong>{stats.total_reps}</strong>
+            </div>
+            <div className="stat-overview-card">
+              <span>TOTAL HOLD TIME</span>
+              <strong>{stats.total_hold_seconds}s</strong>
+            </div>
+            <div className="stat-overview-card">
+              <span>AVG FORM SCORE</span>
+              <strong>{stats.average_form_score}%</strong>
+            </div>
           </div>
-          <div className="stat-overview-card">
-            <span>TOTAL REPS</span>
-            <strong>{stats.total_reps}</strong>
+
+          <div className="personal-bests-grid">
+            <div className="best-stat-card">
+              <span>BEST FORM SCORE</span>
+              <strong>{stats.best_form_score ?? 0}%</strong>
+            </div>
+            <div className="best-stat-card">
+              <span>MAX REPS / SESSION</span>
+              <strong>{stats.max_reps_session ?? 0}</strong>
+            </div>
+            <div className="best-stat-card">
+              <span>LONGEST HOLD</span>
+              <strong>{stats.longest_hold_seconds ?? 0}s</strong>
+            </div>
+            <div className="best-stat-card">
+              <span>ACTIVE STREAK</span>
+              <strong>
+                {stats.current_streak_days ?? 0} day
+                {(stats.current_streak_days ?? 0) === 1 ? "" : "s"}
+              </strong>
+            </div>
           </div>
-          <div className="stat-overview-card">
-            <span>TOTAL HOLD TIME</span>
-            <strong>{stats.total_hold_seconds}s</strong>
-          </div>
-          <div className="stat-overview-card">
-            <span>AVG FORM SCORE</span>
-            <strong>{stats.average_form_score}%</strong>
-          </div>
-        </div>
+
+          {stats.recent_trend && stats.recent_trend.length > 0 && (
+            <div className="trend-chart-card">
+              <div className="trend-chart-header">
+                <span className="rep-label">FORM SCORE TREND</span>
+                <small>Last {stats.recent_trend.length} saved sessions</small>
+              </div>
+              <div className="trend-bars">
+                {stats.recent_trend.map((pt) => (
+                  <div className="trend-bar-item" key={pt.id}>
+                    <span className="trend-bar-value">{pt.avg_form_score}%</span>
+                    <div className="trend-bar-track">
+                      <div
+                        className="trend-bar-fill"
+                        style={{ height: `${Math.max(8, pt.avg_form_score)}%` }}
+                      />
+                    </div>
+                    <small className="trend-bar-label">{pt.exercise_name}</small>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       {!error && sessions.length === 0 && !loading && (

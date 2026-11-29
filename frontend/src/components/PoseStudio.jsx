@@ -57,6 +57,53 @@ export default function PoseStudio({ onSessionSaved }) {
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
+  const [routines, setRoutines] = useState([]);
+  const [activeRoutine, setActiveRoutine] = useState(null);
+  const [routineStepIdx, setRoutineStepIdx] = useState(0);
+  const [routineCompleted, setRoutineCompleted] = useState(false);
+
+  useEffect(() => {
+    fetch(`${API_BASE}/routines`)
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (Array.isArray(data)) setRoutines(data);
+      })
+      .catch(() => {});
+  }, []);
+
+  const selectRoutineExercise = (step) => {
+    const list = EXERCISES[step.category] || [];
+    const match = list.find((ex) => ex.name === step.exercise_name);
+    if (match) {
+      setCategory(step.category);
+      setSelectedExercise(match);
+    }
+  };
+
+  const startRoutine = (routine) => {
+    if (!routine?.steps?.length) return;
+    setActiveRoutine(routine);
+    setRoutineStepIdx(0);
+    setRoutineCompleted(false);
+    selectRoutineExercise(routine.steps[0]);
+  };
+
+  const advanceRoutineStep = () => {
+    if (!activeRoutine) return;
+    const nextIdx = routineStepIdx + 1;
+    if (nextIdx >= activeRoutine.steps.length) {
+      setRoutineCompleted(true);
+      return;
+    }
+    setRoutineStepIdx(nextIdx);
+    selectRoutineExercise(activeRoutine.steps[nextIdx]);
+  };
+
+  const exitRoutine = () => {
+    setActiveRoutine(null);
+    setRoutineStepIdx(0);
+    setRoutineCompleted(false);
+  };
 
   useEffect(() => {
     selectedExerciseRef.current = selectedExercise;
@@ -484,6 +531,17 @@ export default function PoseStudio({ onSessionSaved }) {
 
   const isRepExercise = selectedExercise.mode === "reps";
   const canSave = repCount > 0 || holdSeconds > 0 || scoreCountRef.current > 0;
+  const currentRoutineStep = activeRoutine ? activeRoutine.steps[routineStepIdx] : null;
+
+  useEffect(() => {
+    if (!activeRoutine || routineCompleted || !currentRoutineStep) return;
+    const progress =
+      currentRoutineStep.mode === "reps" ? repCount : holdSeconds;
+    if (progress >= currentRoutineStep.target) {
+      advanceRoutineStep();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repCount, holdSeconds, activeRoutine, routineCompleted, routineStepIdx]);
 
   return (
     <section className="pose-studio" id="studio">
@@ -496,6 +554,69 @@ export default function PoseStudio({ onSessionSaved }) {
       </div>
 
       <div className="exercise-selection">
+        {routines.length > 0 && (
+          <div className="guided-routines-bar">
+            <div className="guided-routines-header">
+              <span className="rep-label">GUIDED WORKOUT ROUTINES</span>
+              {activeRoutine && (
+                <button
+                  type="button"
+                  className="routine-exit-button"
+                  onClick={exitRoutine}
+                >
+                  ✕ Exit Routine
+                </button>
+              )}
+            </div>
+
+            <div className="routine-pills">
+              {routines.map((routine) => (
+                <button
+                  key={routine.id}
+                  type="button"
+                  className={`routine-pill ${
+                    activeRoutine?.id === routine.id ? "active" : ""
+                  }`}
+                  onClick={() => startRoutine(routine)}
+                >
+                  <strong>{routine.name}</strong>
+                  <small>{routine.steps.length} steps</small>
+                </button>
+              ))}
+            </div>
+
+            {activeRoutine && (
+              <div className="routine-progress-banner">
+                {routineCompleted ? (
+                  <p>
+                    🎉 <strong>{activeRoutine.name} Complete!</strong> Great work finishing all {activeRoutine.steps.length} exercises.
+                  </p>
+                ) : (
+                  <>
+                    <p>
+                      <strong>
+                        Step {routineStepIdx + 1}/{activeRoutine.steps.length}:{" "}
+                        {currentRoutineStep?.exercise_name}
+                      </strong>{" "}
+                      — Target:{" "}
+                      {currentRoutineStep?.mode === "reps"
+                        ? `${currentRoutineStep.target} reps`
+                        : `${currentRoutineStep?.target}s hold`}
+                    </p>
+                    <button
+                      type="button"
+                      className="routine-next-button"
+                      onClick={advanceRoutineStep}
+                    >
+                      Next Step →
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         <h3>Choose Your Workout</h3>
 
         <div className="exercise-categories">

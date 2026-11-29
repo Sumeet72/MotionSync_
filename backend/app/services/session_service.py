@@ -1,5 +1,7 @@
-from datetime import datetime, timezone
-from typing import Dict, List, Literal, Optional
+import csv
+import io
+from datetime import datetime, timedelta, timezone
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -37,6 +39,28 @@ class ExerciseInfo(BaseModel):
     target_criteria: str
 
 
+class RoutineStep(BaseModel):
+    exercise_name: str
+    category: Literal["Yoga", "Fitness"]
+    mode: Literal["reps", "hold"]
+    target: int
+
+
+class RoutineInfo(BaseModel):
+    id: str
+    name: str
+    category: Literal["Yoga", "Fitness"]
+    description: str
+    steps: List[RoutineStep]
+
+
+class TrendPoint(BaseModel):
+    id: int
+    exercise_name: str
+    avg_form_score: int
+    created_at: str
+
+
 class SessionCreate(BaseModel):
     category: Literal["Yoga", "Fitness"]
     exercise_name: str = Field(..., min_length=1, max_length=60)
@@ -64,6 +88,55 @@ class StatsResponse(BaseModel):
     total_hold_seconds: int
     average_form_score: int
     favorite_exercise: Optional[str]
+    best_form_score: int
+    max_reps_session: int
+    longest_hold_seconds: int
+    current_streak_days: int
+    recent_trend: List[TrendPoint]
+
+
+ROUTINES_CATALOG: List[RoutineInfo] = [
+    RoutineInfo(
+        id="strength-circuit",
+        name="Beginner Strength Circuit",
+        category="Fitness",
+        description="Full-body strength flow targeting legs, chest, and arms.",
+        steps=[
+            RoutineStep(exercise_name="Squats", category="Fitness", mode="reps", target=8),
+            RoutineStep(exercise_name="Push-ups", category="Fitness", mode="reps", target=6),
+            RoutineStep(exercise_name="Lunges", category="Fitness", mode="reps", target=8),
+            RoutineStep(exercise_name="Bicep Curls", category="Fitness", mode="reps", target=10),
+        ],
+    ),
+    RoutineInfo(
+        id="morning-yoga",
+        name="Morning Yoga Flow",
+        category="Yoga",
+        description="Balanced standing and spine-opening yoga sequence.",
+        steps=[
+            RoutineStep(exercise_name="Mountain Pose", category="Yoga", mode="hold", target=15),
+            RoutineStep(exercise_name="Warrior II", category="Yoga", mode="hold", target=20),
+            RoutineStep(exercise_name="Downward Dog", category="Yoga", mode="hold", target=20),
+            RoutineStep(exercise_name="Cobra Pose", category="Yoga", mode="hold", target=15),
+        ],
+    ),
+    RoutineInfo(
+        id="upper-core-express",
+        name="Upper Body & Mobility Express",
+        category="Fitness",
+        description="Quick upper-body press circuit finished with lateral mobility.",
+        steps=[
+            RoutineStep(exercise_name="Shoulder Press", category="Fitness", mode="reps", target=8),
+            RoutineStep(exercise_name="Push-ups", category="Fitness", mode="reps", target=8),
+            RoutineStep(exercise_name="Side Stretch", category="Fitness", mode="hold", target=15),
+        ],
+    ),
+]
+
+
+def get_routines() -> List[RoutineInfo]:
+    """Return curated guided workout routines."""
+    return ROUTINES_CATALOG
 
 
 def create_session(payload: SessionCreate) -> SessionResponse:
@@ -132,8 +205,33 @@ def delete_session(session_id: int) -> bool:
         return cursor.rowcount > 0
 
 
+def _compute_streak_days(created_timestamps: List[str]) -> int:
+    """Count consecutive UTC days with at least one logged workout up to today/yesterday."""
+    active_dates = set()
+    for ts in created_timestamps:
+        try:
+            dt = datetime.fromisoformat(ts)
+            active_dates.add(dt.astimezone(timezone.utc).date())
+        except ValueError:
+            continue
+
+    if not active_dates:
+        return 0
+
+    today = datetime.now(timezone.utc).date()
+    cursor_day = today if today in active_dates else (today - timedelta(days=1))
+    if cursor_day not in active_dates:
+        return 0
+
+    streak = 0
+    while cursor_day in active_dates:
+        streak += 1
+        cursor_day -= timedelta(days=1)
+    return streak
+
+
 def get_stats() -> StatsResponse:
-    """Aggregate workout statistics across all saved sessions."""
+    """Aggregate workout statistics, personal bests, streak, and recent form trend."""
     with get_connection() as conn:
         agg = conn.execute(
             """
@@ -141,7 +239,10 @@ def get_stats() -> StatsResponse:
                 COUNT(*) AS total_sessions,
                 COALESCE(SUM(reps), 0) AS total_reps,
                 COALESCE(SUM(hold_seconds), 0) AS total_hold_seconds,
-                COALESCE(ROUND(AVG(avg_form_score)), 0) AS average_form_score
+                COALESCE(ROUND(AVG(avg_form_score)), 0) AS average_form_score,
+                COALESCE(MAX(avg_form_score), 0) AS best_form_score,
+                COALESCE(MAX(reps), 0) AS max_reps_session,
+                COALESCE(MAX(hold_seconds), 0) AS longest_hold_seconds
             FROM workout_sessions
             """
         ).fetchone()
@@ -156,10 +257,66 @@ def get_stats() -> StatsResponse:
             """
         ).fetchone()
 
+        date_rows = conn.execute(
+            "SELECT created_at FROM workout_sessions ORDER BY id DESC"
+        ).fetchall()
+
+        trend_rows = conn.execute(
+            """
+            SELECT id, exercise_name, avg_form_score, created_at
+            FROM workout_sessions
+            ORDER BY id DESC
+            LIMIT 8
+            """
+        ).fetchall()
+
+    streak = _compute_streak_days([row["created_at"] for row in date_rows])
+    trend = [TrendPoint(**dict(row)) for row in reversed(trend_rows)]
+
     return StatsResponse(
         total_sessions=int(agg["total_sessions"]),
         total_reps=int(agg["total_reps"]),
         total_hold_seconds=int(agg["total_hold_seconds"]),
         average_form_score=int(agg["average_form_score"]),
         favorite_exercise=top["exercise_name"] if top else None,
+        best_form_score=int(agg["best_form_score"]),
+        max_reps_session=int(agg["max_reps_session"]),
+        longest_hold_seconds=int(agg["longest_hold_seconds"]),
+        current_streak_days=streak,
+        recent_trend=trend,
     )
+
+
+def export_sessions_csv() -> str:
+    """Serialize all saved workout sessions into a CSV string."""
+    sessions = list_sessions(limit=500)
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(
+        [
+            "ID",
+            "Date (UTC)",
+            "Category",
+            "Exercise",
+            "Reps",
+            "Hold Seconds",
+            "Duration Seconds",
+            "Avg Form Score (%)",
+            "Coaching Summary",
+        ]
+    )
+    for item in sessions:
+        writer.writerow(
+            [
+                item.id,
+                item.created_at,
+                item.category,
+                item.exercise_name,
+                item.reps,
+                item.hold_seconds,
+                item.duration_seconds,
+                item.avg_form_score,
+                item.feedback_summary,
+            ]
+        )
+    return buffer.getvalue()

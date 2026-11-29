@@ -31,7 +31,7 @@ def test_angle_calculations():
     assert calculate_angle_3d(a, b, c) == 90
 
 
-def test_health_and_exercises(client):
+def test_health_exercises_and_routines(client):
     health = client.get("/api/health")
     assert health.status_code == 200
     assert health.json()["status"] == "ok"
@@ -54,9 +54,14 @@ def test_health_and_exercises(client):
         "Side Stretch",
     } <= names
 
+    routines = client.get("/api/routines")
+    assert routines.status_code == 200
+    routine_data = routines.json()
+    assert len(routine_data) >= 3
+    assert all(len(r["steps"]) >= 3 for r in routine_data)
+
 
 def test_analyze_pose_endpoint(client):
-    # Right-angle squat knee at left side (23 -> 25 -> 27)
     landmarks = _make_landmarks(
         {
             11: {"x": 0.5, "y": 0.2, "z": 0.0, "visibility": 0.99},
@@ -75,15 +80,16 @@ def test_analyze_pose_endpoint(client):
     assert data["status"] == "good"
     assert data["form_score"] >= 75
 
-    # Low visibility landmarks should return waiting
     hidden = [{"x": 0.5, "y": 0.5, "z": 0.0, "visibility": 0.1} for _ in range(33)]
     res_hidden = analyze_pose("Squats", hidden)
     assert res_hidden["status"] == "waiting"
 
 
-def test_session_crud_and_stats(client):
+def test_session_crud_stats_and_csv_export(client):
     empty_stats = client.get("/api/stats").json()
     assert empty_stats["total_sessions"] == 0
+    assert empty_stats["current_streak_days"] == 0
+    assert empty_stats["recent_trend"] == []
 
     created = client.post(
         "/api/sessions",
@@ -110,7 +116,17 @@ def test_session_crud_and_stats(client):
     assert stats["total_sessions"] == 1
     assert stats["total_reps"] == 12
     assert stats["average_form_score"] == 88
+    assert stats["best_form_score"] == 88
+    assert stats["max_reps_session"] == 12
+    assert stats["current_streak_days"] == 1
+    assert len(stats["recent_trend"]) == 1
     assert stats["favorite_exercise"] == "Squats"
+
+    csv_res = client.get("/api/sessions/export")
+    assert csv_res.status_code == 200
+    assert "text/csv" in csv_res.headers["content-type"]
+    assert "Exercise,Reps,Hold Seconds" in csv_res.text
+    assert "Squats,12,0,45,88" in csv_res.text
 
     deleted = client.delete(f"/api/sessions/{session['id']}")
     assert deleted.status_code == 200

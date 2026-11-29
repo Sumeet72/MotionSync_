@@ -1835,3 +1835,210 @@ footer {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* =========================================
+   GUIDED ROUTINES, PERSONAL BESTS & TREND CHART
+========================================= */
+
+.guided-routines-bar {
+  margin-bottom: 32px;
+  padding: 20px 22px;
+  border-radius: 18px;
+  border: 1px solid rgba(196, 165, 253, 0.25);
+  background: rgba(33, 24, 60, 0.65);
+}
+
+.guided-routines-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.routine-pills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.routine-pill {
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(196, 165, 253, 0.25);
+  background: rgba(255, 255, 255, 0.04);
+  color: white;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: 0.2s;
+}
+
+.routine-pill:hover {
+  border-color: #c084fc;
+  background: rgba(168, 85, 247, 0.14);
+}
+
+.routine-pill.active {
+  border-color: #5eead4;
+  background: rgba(94, 234, 212, 0.12);
+}
+
+.routine-pill small {
+  color: #c4a5fd;
+  font-size: 12px;
+}
+
+.routine-progress-banner {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: rgba(94, 234, 212, 0.08);
+  border: 1px solid rgba(94, 234, 212, 0.4);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.routine-progress-banner p {
+  margin: 0;
+  color: #f3eeff;
+  font-size: 14px;
+}
+
+.routine-next-button,
+.routine-exit-button {
+  padding: 8px 14px;
+  border-radius: 20px;
+  border: 1px solid #c084fc;
+  background: rgba(255, 255, 255, 0.08);
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.history-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.personal-bests-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+.best-stat-card {
+  padding: 16px 20px;
+  border-radius: 14px;
+  border: 1px solid rgba(236, 72, 153, 0.28);
+  background: linear-gradient(135deg, rgba(147, 51, 234, 0.16), rgba(236, 72, 153, 0.1));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.best-stat-card span {
+  font-size: 10.5px;
+  letter-spacing: 1.3px;
+  color: #f9a8d4;
+  font-weight: 700;
+}
+
+.best-stat-card strong {
+  font-size: 22px;
+  font-family: Manrope, sans-serif;
+  color: white;
+}
+
+.trend-chart-card {
+  padding: 22px;
+  margin-bottom: 26px;
+  border-radius: 18px;
+  border: 1px solid rgba(196, 165, 253, 0.22);
+  background: rgba(33, 24, 60, 0.72);
+}
+
+.trend-chart-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.trend-chart-header small {
+  color: #c4badb;
+  font-size: 12px;
+}
+
+.trend-bars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+  gap: 14px;
+  align-items: end;
+}
+
+.trend-bar-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.trend-bar-value {
+  font-size: 12px;
+  font-weight: 700;
+  color: #5eead4;
+}
+
+.trend-bar-track {
+  width: 100%;
+  max-width: 44px;
+  height: 110px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.trend-bar-fill {
+  width: 100%;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #5eead4, #a855f7);
+  transition: height 0.3s ease;
+}
+
+.trend-bar-label {
+  font-size: 11px;
+  color: #d3c8ed;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+@media (max-width: 900px) {
+  .routine-pills,
+  .personal-bests-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .routine-pills,
+  .personal-bests-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .routine-progress-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
